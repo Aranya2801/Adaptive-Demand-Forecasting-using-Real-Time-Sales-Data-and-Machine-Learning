@@ -1,41 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adf"
+version = "0.2.0"
+description = "Adaptive demand forecasting on streaming daily sales: drift-triggered retraining, online models and an adaptive ensemble"
+authors = [{ name = "Aranya Ghosh" }]
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "lightgbm>=4.0",
+    "pyyaml>=6.0",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.4"]
+
+[tool.setuptools.packages.find]
+include = ["adf*"]
+
 [tool.ruff]
-line-length = 100
-target-version = "py311"
-select = ["E", "W", "F", "I", "B", "C4", "UP"]
-ignore = ["E501", "B008", "UP007"]
-exclude = ["notebooks/", ".venv/", "venv/"]
+line-length = 120
+target-version = "py310"
 
-[tool.black]
-line-length = 100
-target-version = ["py311"]
-exclude = '''
-/(
-    \.venv
-  | venv
-  | notebooks
-)/
-'''
-
-[tool.isort]
-profile = "black"
-line_length = 100
-skip_glob = ["venv/*", ".venv/*", "notebooks/*"]
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP"]
+ignore = ["E741", "B905", "B023"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-python_files = ["test_*.py"]
-python_classes = ["Test*"]
-python_functions = ["test_*"]
-markers = [
-    "slow: marks tests as slow",
-    "integration: integration tests",
-    "api: API tests",
-]
-
-[tool.coverage.run]
-source = ["src", "api"]
-omit = ["*/tests/*", "*/__init__.py", "*/notebooks/*"]
-
-[tool.coverage.report]
-fail_under = 85
-show_missing = true
+pythonpath = ["."]
+filterwarnings = ["ignore::UserWarning"]
