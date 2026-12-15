@@ -1,0 +1,25 @@
+# Settings used for the numbers in the README.
+# python scripts/run_benchmark.py --config configs/default.yaml
+
+simulator:
+  n_stores: 40
+  n_days: 1095
+  noise_sigma: 0.12
+  burn_in: 365
+
+seeds: [0, 1, 2, 3, 4]
+horizons: [1, 7, 14]
+main_horizon: 7
+test_start: "2022-01-01"   # first 365 days are the initial training window
+
+# Values below were chosen on validation seeds 100-102 (scripts/run_ablations.py),
+# never on the seeds reported in the README.
+strategy:
+  gbm_target: raw            # raw | level (ablation: no real difference)
+  retrain_every: 30          # gbm_periodic
+  ph_delta: 0.01             # Page-Hinkley, on |log error| per store
+  ph_threshold: 1.5
+  bias_alpha: 0.1
+  rls_lambda: 0.995
+  hedge_eta: 2.0
+  hedge_gamma: 0.97
