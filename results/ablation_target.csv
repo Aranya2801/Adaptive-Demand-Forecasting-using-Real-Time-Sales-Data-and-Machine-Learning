@@ -1,0 +1,8 @@
+model,WAPE,WAPE_std,MASE,retrains,seconds
+raw/static,0.1343,0.003,0.6096,0.0,2.2333
+raw/drift,0.1209,0.0036,0.5521,5.3333,5.5667
+raw/periodic,0.1176,0.002,0.5378,24.0,17.6333
+level/static,0.1327,0.003,0.6065,0.0,2.0667
+level/drift,0.1218,0.0034,0.5588,5.0,5.0667
+level/periodic,0.1189,0.0017,0.546,24.0,16.3333
+raw/periodic+recency,0.1201,0.0019,0.5493,24.0,17.6333

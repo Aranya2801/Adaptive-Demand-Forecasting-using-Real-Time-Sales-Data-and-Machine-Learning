@@ -1,0 +1,5 @@
+model,WAPE,WAPE_std,MASE,retrains,seconds
+gbm_drift,0.1209,0.0036,0.5521,5.3333,6.0333
+"gbm_drift, no lag_364",0.1204,0.0021,0.5487,5.6667,5.8
+gbm_periodic,0.1176,0.002,0.5378,24.0,18.4
+"gbm_periodic, no lag_364",0.1178,0.0017,0.5379,24.0,17.2333
