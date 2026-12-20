@@ -1,5 +1,7 @@
 # Adaptive demand forecasting on streaming sales data
 
+Live demo: https://aranya2801.github.io/Adaptive-Demand-Forecasting-using-Real-Time-Sales-Data-and-Machine-Learning/
+
 A forecasting model for daily store sales is usually trained once and then
 left alone, while the sales behind it keep changing: a competitor opens next
 door, promotions stop working, a shock hits every store at once. This project
@@ -148,6 +150,11 @@ python scripts/run_benchmark.py --seeds 0 --horizons 7   # one run, ~1 min
 
 Settings live in `configs/default.yaml`.
 
+The [live demo](https://aranya2801.github.io/Adaptive-Demand-Forecasting-using-Real-Time-Sales-Data-and-Machine-Learning/) replays the seed 0 run day by day: pick a store, watch the
+forecasts drift after a planted event, and see the running WAPE of every strategy.
+It is a static page (`docs/index.html`) reading `docs/demo.json`, which
+`python scripts/export_demo.py` writes from `results/` after a benchmark run.
+
 On real data (Rossmann needs a Kaggle login, so it is not downloaded for you):
 
 ```bash
@@ -183,6 +190,7 @@ adf/
   metrics.py           WAPE, MAE, RMSE, sMAPE, MASE
   experiment.py        the strategy line-up used in the benchmark
 scripts/               benchmark, ablations, figures, Rossmann runner
+docs/index.html        static replay page for GitHub Pages (data in docs/demo.json)
 configs/default.yaml
 results/               CSVs and figures from the runs above
 docs/methodology.md

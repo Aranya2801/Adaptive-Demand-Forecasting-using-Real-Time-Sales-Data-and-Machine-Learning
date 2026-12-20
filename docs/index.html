@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Adaptive demand forecasting: replay demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="chart.umd.min.js"></script>
+<style>
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 20px auto; max-width: 1120px; color: #222; padding: 0 12px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h3 { margin: 18px 0 6px; font-size: 15px; }
+  a { color: #1f5fa8; }
+  code { font-size: 12.5px; }
+  .muted { color: #777; font-size: 12px; }
+  .intro { max-width: 780px; margin: 6px 0 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 10px; background: #f6f6f6; border-radius: 4px; }
+  .controls button, .controls select { font: inherit; padding: 3px 10px; }
+  #scrub { flex: 1; min-width: 160px; }
+  #clock { font-family: ui-monospace, monospace; font-size: 13px; min-width: 150px; }
+  .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 22px; margin-top: 12px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  .toggles { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin: 4px 0 6px; }
+  .toggles label { white-space: nowrap; cursor: pointer; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td, th { padding: 4px 6px; border-bottom: 1px solid #eee; text-align: left; }
+  th { font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: #eee; border-radius: 3px; position: relative; min-width: 60px; }
+  .bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+  #log { font-size: 12.5px; max-height: 250px; overflow: auto; }
+  #log div { padding: 3px 6px; border-left: 3px solid #ccc; margin-bottom: 4px; background: #fafafa; }
+  #log div.ev { border-color: #d62728; }
+  #log div.rf { border-color: #257de0; }
+  #log div.fresh { background: #fff4e0; }
+  footer { margin: 28px 0 10px; }
+  #err { color: #b00; }
+</style>
+</head>
+<body>
+<h1>Adaptive demand forecasting: replay of the benchmark run</h1>
+<p class="intro">
+  This page replays one run from
+  <a href="https://github.com/Aranya2801/Adaptive-Demand-Forecasting-using-Real-Time-Sales-Data-and-Machine-Learning">the repo</a>:
+  40 simulated stores, two years of daily sales (2022 and 2023), 7-day-ahead forecasts.
+  Each strategy only sees the days revealed so far. Drift was planted in the data on purpose
+  (level shifts, weekday pattern drift, promotion decay, and one shock that hits every store on 30 June 2022),
+  so you can watch which models fall behind after an event and how fast they catch up.
+  The run is simulator seed 0 from <code>scripts/run_benchmark.py</code>, exported with
+  <code>scripts/export_demo.py</code>. Nothing is computed live except the running error totals.
+</p>
+
+<div class="controls">
+  <button id="play">Play</button>
+  <label>speed
+    <select id="speed">
+      <option value="5">5 days/s</option>
+      <option value="15" selected>15 days/s</option>
+      <option value="60">60 days/s</option>
+    </select>
+  </label>
+  <button id="next">Next event</button>
+  <label>store
+    <select id="store"></select>
+  </label>
+  <input type="range" id="scrub" min="0" value="0">
+  <span id="clock">loading...</span>
+</div>
+<p id="err"></p>
+
+<div class="grid">
+  <div>
+    <h3 id="salesTitle">Sales and forecasts</h3>
+    <div class="toggles" id="toggles"></div>
+    <div style="height:300px"><canvas id="sales"></canvas></div>
+    <p class="muted">Last 120 days up to the current day. Red lines are planted events for this store
+      (or the global shock), blue ticks along the bottom are GBM refits triggered by the drift alarm.</p>
+
+    <h3>Ensemble weights</h3>
+    <div style="height:150px"><canvas id="weights"></canvas></div>
+    <p class="muted">Share of the ensemble given to the drift-refit GBM; the rest goes to per-store RLS.
+      Watch it drop towards RLS after store-level shifts and swing back to the GBM around Christmas.</p>
+  </div>
+  <div>
+    <h3>Error so far, all stores</h3>
+    <table id="board">
+      <thead><tr><th>strategy</th><th class="num">WAPE</th><th class="num">last 28 d</th><th class="num">refits</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="muted">WAPE is total absolute error over total sales. The oracle knows the true
+      expected sales, so its row is the noise floor no model can beat.</p>
+
+    <h3>Log</h3>
+    <div id="log"></div>
+  </div>
+</div>
+
+<footer class="muted">
+  Code, method and full results (5 seeds, 3 horizons, ablations) are in the
+  <a href="https://github.com/Aranya2801/Adaptive-Demand-Forecasting-using-Real-Time-Sales-Data-and-Machine-Learning">README</a>
+  and <a href="https://github.com/Aranya2801/Adaptive-Demand-Forecasting-using-Real-Time-Sales-Data-and-Machine-Learning/blob/main/docs/methodology.md">docs/methodology.md</a>.
+  By Aranya Ghosh.
+</footer>
+
+<script>
+const NAMES = {
+  seasonal_naive: "Seasonal naive", gbm_static: "GBM, fit once", gbm_periodic: "GBM, refit every 30 d",
+  gbm_drift: "GBM, refit on drift alarm", rls_online: "Online RLS", adaptive_ensemble: "Adaptive ensemble",
+  oracle: "Oracle (noise floor)",
+};
+const COLORS = {
+  seasonal_naive: "#a8a8a8", gbm_static: "#f2a600", gbm_periodic: "#8e6bd1",
+  gbm_drift: "#257de0", rls_online: "#00b894", adaptive_ensemble: "#f47230", oracle: "#555",
+};
+const KIND = { level_shift: "level shift", weekly_drift: "weekday pattern drift", promo_change: "promotion effect change", global_shock: "global shock" };
+const WINDOW = 120;
+
+let D = null, day = 0, store = 8, playing = false, last = null, carry = 0;
+let shown = new Set(["gbm_static", "adaptive_ensemble"]);
+let cumAE = {}, cumS = [], dates = [], salesChart, weightChart;
+
+function fmtDate(i) { return dates[i]; }
+
+function prepare() {
+  const t0 = new Date(D.start + "T00:00:00Z");
+  for (let i = 0; i < D.days; i++) dates.push(new Date(t0.getTime() + i * 864e5).toISOString().slice(0, 10));
+  // running totals over all stores so the table is O(1) per frame
+  cumS = new Float64Array(D.days + 1);
+  for (const m of D.models) cumAE[m] = new Float64Array(D.days + 1);
+  for (let t = 0; t < D.days; t++) {
+    let s = 0; const ae = {};
+    for (const m of D.models) ae[m] = 0;
+    for (let k = 0; k < D.stores.length; k++) {
+      const y = D.sales[k][t]; s += y;
+      for (const m of D.models) ae[m] += Math.abs(D.forecast[m][k][t] - y);
+    }
+    cumS[t + 1] = cumS[t] + s;
+    for (const m of D.models) cumAE[m][t + 1] = cumAE[m][t] + ae[m];
+  }
+  D.total = D.sales[0].map((_, t) => D.sales.reduce((a, r) => a + r[t], 0));
+  D.totalF = {};
+  for (const m of D.models) D.totalF[m] = D.forecast[m][0].map((_, t) => D.forecast[m].reduce((a, r) => a + r[t], 0));
+  D.events.sort((a, b) => a.day - b.day);
+}
+
+function eventsFor(s) { return D.events.filter(e => e.store === -1 || s === "all" || e.store === s); }
+
+const markers = {
+  id: "markers",
+  afterDatasetsDraw(chart) {
+    const { ctx, chartArea: a, scales: { x } } = chart;
+    const lo = chart.$lo || 0;
+    ctx.save();
+    ctx.strokeStyle = "#d62728"; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]);
+    for (const e of eventsFor(store)) {
+      if (e.day < lo || e.day > day) continue;
+      const px = x.getPixelForValue(e.day - lo);
+      ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke();
+    }
+    ctx.setLineDash([]); ctx.strokeStyle = "#257de0"; ctx.lineWidth = 2;
+    for (const r of D.retrain.gbm_drift) {
+      if (r < lo || r > day) continue;
+      const px = x.getPixelForValue(r - lo);
+      ctx.beginPath(); ctx.moveTo(px, a.bottom); ctx.lineTo(px, a.bottom - 8); ctx.stroke();
+    }
+    ctx.restore();
+  },
+};
+
+function buildCharts() {
+  Chart.defaults.font.size = 11;
+  Chart.defaults.color = "#666";
+  salesChart = new Chart(document.getElementById("sales"), {
+    type: "line",
+    data: { labels: [], datasets: [] },
+    options: {
+      animation: false, responsive: true, maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      elements: { point: { radius: 0 }, line: { borderWidth: 1.6, tension: 0 } },
+      scales: { x: { ticks: { maxTicksLimit: 8, maxRotation: 0 }, grid: { display: false } }, y: { grid: { color: "#eee" } } },
+      plugins: { legend: { display: false } },
+    },
+    plugins: [markers],
+  });
+  weightChart = new Chart(document.getElementById("weights"), {
+    type: "line",
+    data: { labels: dates, datasets: [{ data: [], borderColor: "#257de0", backgroundColor: "rgba(37,125,224,.12)", fill: "origin", borderWidth: 1.4 }] },
+    options: {
+      animation: false, responsive: true, maintainAspectRatio: false,
+      elements: { point: { radius: 0 } },
+      scales: { x: { ticks: { maxTicksLimit: 8, maxRotation: 0 }, grid: { display: false } }, y: { min: 0, max: 1, grid: { color: "#eee" } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => "GBM share " + c.parsed.y.toFixed(2) } } },
+    },
+  });
+}
+
+function buildControls() {
+  const sel = document.getElementById("store");
+  sel.innerHTML = `<option value="all">all stores (total)</option>` +
+    D.stores.map(s => {
+      const n = D.events.filter(e => e.store === s).length;
+      return `<option value="${s}">store ${s}${n ? ` (${n} event${n > 1 ? "s" : ""})` : ""}</option>`;
+    }).join("");
+  sel.value = String(store);
+  sel.onchange = () => { store = sel.value === "all" ? "all" : +sel.value; render(); };
+
+  const tg = document.getElementById("toggles");
+  tg.innerHTML = `<label><span class="sw" style="background:#191919"></span>actual</label>` +
+    D.models.map(m => `<label><input type="checkbox" value="${m}" ${shown.has(m) ? "checked" : ""}>` +
+      `<span class="sw" style="background:${COLORS[m]}"></span>${NAMES[m]}</label>`).join("");
+  tg.querySelectorAll("input").forEach(b => b.onchange = () => {
+    b.checked ? shown.add(b.value) : shown.delete(b.value); render();
+  });
+
+  const scrub = document.getElementById("scrub");
+  scrub.max = D.days - 1;
+  scrub.oninput = () => { day = +scrub.value; render(); };
+  document.getElementById("play").onclick = () => setPlaying(!playing);
+  document.getElementById("next").onclick = () => {
+    const e = eventsFor(store).find(e => e.day > day + 7) || eventsFor("all").find(e => e.day > day + 7);
+    if (!e) return;
+    if (store !== "all" && e.store !== -1 && e.store !== store) { store = e.store; sel.value = String(store); }
+    day = Math.min(D.days - 1, e.day + 35);
+    render();
+  };
+}
+
+function render() {
+  const lo = Math.max(0, day - WINDOW + 1);
+  const ys = store === "all" ? D.total : D.sales[D.stores.indexOf(store)];
+  const fs = m => store === "all" ? D.totalF[m] : D.forecast[m][D.stores.indexOf(store)];
+  salesChart.$lo = lo;
+  salesChart.data.labels = dates.slice(lo, day + 1);
+  const ds = [{ label: "actual", data: ys.slice(lo, day + 1), borderColor: "#191919", borderWidth: 1.4 }];
+  for (const m of D.models) if (shown.has(m))
+    ds.push({ label: NAMES[m], data: fs(m).slice(lo, day + 1), borderColor: COLORS[m], borderDash: m === "oracle" ? [3, 3] : [] });
+  salesChart.data.datasets = ds;
+  salesChart.update();
+  document.getElementById("salesTitle").textContent =
+    store === "all" ? "Sales and forecasts, all stores summed" : `Sales and forecasts, store ${store}`;
+
+  weightChart.data.datasets[0].data = D.weights.slice(0, day + 1);
+  weightChart.update();
+
+  // leaderboard
+  const n = day + 1, k = Math.max(0, n - 28);
+  const rows = D.models.map(m => ({
+    m,
+    w: cumAE[m][n] / cumS[n],
+    r: (cumAE[m][n] - cumAE[m][k]) / (cumS[n] - cumS[k]),
+    refits: (D.retrain[m] || []).filter(x => x <= day).length,
+  })).sort((a, b) => a.w - b.w);
+  const worst = Math.max(...rows.map(r => r.w));
+  document.querySelector("#board tbody").innerHTML = rows.map(r => `
+    <tr><td><span class="sw" style="background:${COLORS[r.m]}"></span>${NAMES[r.m]}
+      <div class="bar"><span style="width:${(100 * r.w / worst).toFixed(1)}%;background:${COLORS[r.m]}"></span></div></td>
+      <td class="num">${r.w.toFixed(3)}</td><td class="num">${r.r.toFixed(3)}</td>
+      <td class="num">${r.m in D.retrain ? r.refits : (r.m.startsWith("gbm") ? 0 : "-")}</td></tr>`).join("");
+
+  // log: events and drift refits up to today, newest first
+  const items = [];
+  for (const e of D.events) if (e.day <= day) items.push({
+    d: e.day, cls: "ev",
+    txt: e.store === -1 ? `${KIND[e.kind]} on every store, ${(e.size * 100).toFixed(0)}%`
+      : `store ${e.store}: ${KIND[e.kind]}, size ${e.size > 0 ? "+" : ""}${e.size.toFixed(2)}`,
+  });
+  for (const r of D.retrain.gbm_drift) if (r <= day) items.push({ d: r, cls: "rf", txt: "drift alarm, GBM refit" });
+  items.sort((a, b) => b.d - a.d);
+  document.getElementById("log").innerHTML = items.length
+    ? items.map(i => `<div class="${i.cls}${day - i.d < 10 ? " fresh" : ""}"><span class="muted">${fmtDate(i.d)}</span> ${i.txt}</div>`).join("")
+    : `<span class="muted">Nothing yet. Press Play or Next event.</span>`;
+
+  document.getElementById("scrub").value = day;
+  document.getElementById("clock").textContent = `${fmtDate(day)}  day ${day + 1}/${D.days}`;
+}
+
+function setPlaying(on) {
+  if (on && day >= D.days - 1) day = 0;
+  playing = on; last = null; carry = 0;
+  document.getElementById("play").textContent = on ? "Pause" : "Play";
+  if (on) requestAnimationFrame(tick);
+}
+
+function tick(ts) {
+  if (!playing) return;
+  if (last !== null) {
+    carry += (ts - last) / 1000 * +document.getElementById("speed").value;
+    const step = Math.floor(carry);
+    if (step > 0) {
+      carry -= step;
+      day = Math.min(D.days - 1, day + step);
+      render();
+      if (day >= D.days - 1) { setPlaying(false); return; }
+    }
+  }
+  last = ts;
+  requestAnimationFrame(tick);
+}
+
+fetch("demo.json").then(r => r.json()).then(j => {
+  D = j; prepare(); buildCharts(); buildControls();
+  day = 60; render();
+}).catch(e => { document.getElementById("err").textContent = "Could not load demo.json: " + e; });
+</script>
+</body>
+</html>
